@@ -1,23 +1,22 @@
-"""GSM8K 课程学习难度分桶（RLForge 数据资产 / 任务三）。
+"""根据题解的算式数量和答案的整数部分位数，把 GSM8K 训练题分为三组。
 
-难度度量（全部可从数据程序化提取，不依赖人工标注）：
+读取题解中的两个字段
     steps  = answer 中 "<<" 计算链标注的个数（推理步骤数代理）
-    digits = "####" 最终答案的十进制位数（数值规模代理）
+    digits = "####" 后答案的整数部分位数
 
 三档分桶规则（先判 hard，再判 easy，其余为 medium）：
     hard   : steps >= 5 或 digits >= 5
     easy   : steps <= 2 且 digits <= 3
     medium : 其余
 
-id 约定：gsm8k_train_{行号:05d}，与 gsm8k_variants.py 的 source_id 一致，
-可直接被 smoke_trl.load_gsm8k_prompts 的行号索引交叉引用。
-解析失败（无 #### / 答案非整数）的行不硬造，计入 unparsed_ids 并如实报告。
+题目 ID 采用 gsm8k_train_{行号:05d}，对应 gsm8k_variants.py 的 source_id。
+读不到最终答案时，题目 ID 会记在 unparsed_ids 里。
 
 用法:
     python scripts/gen_curriculum.py
 产出:
     assets/curriculum.json   {meta, stages, buckets:{easy,medium,hard}/{ids,...}}
-本地无 cache/gsm8k/main/train-*.parquet 时输出空骨架 + 文档说明。
+缺少本地训练文件时，输出包含三个空分组的 JSON。
 """
 
 import json
@@ -38,7 +37,7 @@ BUCKET_RULES = {
 
 
 def parse_metrics(answer: str):
-    """返回 (steps, digits)；无法解析返回 None（诚实跳过，不硬造）。"""
+    """返回 (steps, digits)。找不到数值答案时返回 None。"""
     m = FINAL_RE.search(answer)
     if not m:
         return None
@@ -68,9 +67,9 @@ def _empty_skeleton(note: str) -> dict:
             "bucket_rules": BUCKET_RULES,
             "difficulty_metrics": {
                 "steps": "answer 中 '<<expr=val>>' 计算链标注个数",
-                "digits": "'####' 最终答案的十进制位数",
+                "digits": "'####' 后答案的整数部分位数",
             },
-            "usage": "补齐 parquet 后重跑 scripts/gen_curriculum.py 即得完整分桶",
+            "usage": "准备好训练文件后，再运行 python scripts/gen_curriculum.py",
         },
         "stages": [],
         "buckets": {"easy": {"ids": []}, "medium": {"ids": []}, "hard": {"ids": []}},
@@ -80,8 +79,8 @@ def _empty_skeleton(note: str) -> dict:
 def main():
     if not GSM8K_PARQUET.exists():
         out = _empty_skeleton(
-            "未找到本地 GSM8K train parquet，输出空骨架；"
-            "放置 cache/gsm8k/main/train-00000-of-00001.parquet 后重跑。")
+            f"找不到 {GSM8K_PARQUET.relative_to(ROOT).as_posix()}。"
+            "本次已写入空分组，放入训练文件后请重新运行。")
         OUT_PATH.write_text(json.dumps(out, ensure_ascii=False, indent=2),
                             encoding="utf-8")
         print(f"[skip] {out['meta']['note']}")
@@ -123,7 +122,7 @@ def main():
             "bucket_rules": BUCKET_RULES,
             "difficulty_metrics": {
                 "steps": "answer 中 '<<expr=val>>' 计算链标注个数（推理步骤数代理）",
-                "digits": "'####' 最终答案的十进制位数（数值规模代理）",
+                "digits": "'####' 后答案的整数部分位数（数值规模代理）",
             },
             "bucket_stats": stats,
             "n_unparsed": len(unparsed),

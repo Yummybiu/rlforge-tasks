@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/Yummybiu/rlforge-tasks/actions/workflows/tests.yml/badge.svg)](https://github.com/Yummybiu/rlforge-tasks/actions/workflows/tests.yml)
 
-做数学推理实验时用到的几个脚本，主要用来生成 Countdown 题目、改写 GSM8K 训练样本和检查模型输出。
+这里收了两类数学推理任务。Countdown 给出一组数字，检查模型能不能按规则凑出目标值。GSM8K 用题解里的中间算式改写题目，再重新计算答案。
 
 ## Countdown
 
@@ -16,7 +16,7 @@ assert verify_answer("(3 + 3) * 2", nums, 12)
 assert not verify_answer("(3 + 3) * 2 + 0", nums, 12)
 ```
 
-第二个算式也等于 12，但多用了一个 0。[验证器](scripts/countdown.py)自己解析表达式，检查用过的数字，再用 `1e-6` 的容差比较结果。
+第二个算式也等于 12，但多用了一个 0。[验证器](scripts/countdown.py)先逐个核对数字和出现次数，再用递归下降解析器计算结果，与目标值的误差要小于 `1e-6`。
 
 在仓库根目录运行 `python demo.py` 就能试一题。这个例子只用到 Python 3.10+ 的标准库。
 
@@ -40,13 +40,16 @@ python scripts/gsm8k_variants.py --selftest
 python scripts/gsm8k_variants.py --limit 20
 ```
 
-输出写到 `assets/gsm8k_variants.jsonl`，统计信息在 `assets/gsm8k_variants_report.json`。原始训练集和模型权重需要另外准备。
+生成的题目保存在 `assets/gsm8k_variants.jsonl`。如果输出条数和输入不同，可以打开 `assets/gsm8k_variants_report.json` 看跳过原因。例如题目中的 `24` 恰好也是上一步算出的 `3 × 8`，脚本就无法判断下一步引用的是哪一个，会把这道题记为 `ambiguous_literal`。
 
 ## 训练和测试
 
-[难度分桶](scripts/gen_curriculum.py)、[奖励函数](scripts/smoke_trl.py)和[评测脚本](scripts/eval_math.py)可以分开用。奖励函数分别检查输出格式和数值答案。跑训练时需要另外安装 PyTorch、Transformers、TRL、PEFT 和 Datasets。
+[难度分桶](scripts/gen_curriculum.py)、[GRPO 训练](scripts/smoke_trl.py)和[评测](scripts/eval_math.py)可以分开跑。训练时，输出包含成对的 `<answer>` 标签得 0.2 分，包含 `<think>` 段得 0.1 分。提取出的答案和参考答案归一化后一致，再加 1 分。评测时的 `pass@1` 只统计答案是否匹配。
+
+模型和训练数据需要另备。训练依赖 PyTorch、Transformers、TRL、PEFT 和 Datasets。只看参数或跑单元测试时用不到这些包。
 
 ```bash
+python scripts/eval_math.py --help
 python -m pip install pytest
 python -m pytest -q tests
 ```

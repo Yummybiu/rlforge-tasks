@@ -1,9 +1,8 @@
-"""RLForge 阶段 0：TRL GRPO 冒烟（Qwen2.5-0.5B + LoRA + GSM8K 子集）。
+"""用 TRL 和 LoRA 在 GSM8K 子集上跑一次 GRPO 训练。
 
-目的：打通"数据 → 可验证奖励 → GRPO 训练 → 曲线"最小闭环，
-验证 reward 函数与格式约定，不追求效果。
+默认从 cache/models/ 加载 Qwen2.5-0.5B-Instruct，使用 2048 道训练题。
 
-用法（建议挂机或征得同意后运行）：
+示例
     python scripts/smoke_trl.py --max-steps 200 --prompts 2048
 
 产出：
@@ -95,15 +94,23 @@ def load_gsm8k_prompts(n_prompts: int):
 
 # ------------------------------------------------------------------ train
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--model", default=str(LOCAL_MODELS / "Qwen2.5-0.5B-Instruct"))
-    ap.add_argument("--max-steps", type=int, default=200)
-    ap.add_argument("--prompts", type=int, default=2048)
-    ap.add_argument("--batch", type=int, default=8)
-    ap.add_argument("--accum", type=int, default=2)
-    ap.add_argument("--lr", type=float, default=1e-4)
-    ap.add_argument("--lora-r", type=int, default=16)
-    ap.add_argument("--out", default="outputs/rlforge_smoke")
+    ap = argparse.ArgumentParser(description="用 GSM8K 的格式分和答案分训练 LoRA 适配器（GRPO）。")
+    ap.add_argument("--model", default=str(LOCAL_MODELS / "Qwen2.5-0.5B-Instruct"),
+                    help="模型名或目录，默认 cache/models/Qwen2.5-0.5B-Instruct")
+    ap.add_argument("--max-steps", type=int, default=200,
+                    help="训练步数上限（默认 200）")
+    ap.add_argument("--prompts", type=int, default=2048,
+                    help="打乱训练集后抽取的题数（默认 2048）")
+    ap.add_argument("--batch", type=int, default=8,
+                    help="每张卡的批大小（默认 8）")
+    ap.add_argument("--accum", type=int, default=2,
+                    help="梯度累积步数（默认 2）")
+    ap.add_argument("--lr", type=float, default=1e-4,
+                    help="学习率（默认 0.0001）")
+    ap.add_argument("--lora-r", type=int, default=16,
+                    help="LoRA 的秩（默认 16）")
+    ap.add_argument("--out", default="outputs/rlforge_smoke",
+                    help="保存适配器和训练日志的目录（默认 %(default)s）")
     args = ap.parse_args()
 
     import torch

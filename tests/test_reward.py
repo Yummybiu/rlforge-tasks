@@ -1,11 +1,22 @@
 """reward 函数单元测试（离线，无 GPU）。"""
 
+import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from smoke_trl import extract_answer, normalize_number, make_reward_fn  # noqa: E402
+
+
+def test_eval_help_without_training_dependencies():
+    script = Path(__file__).resolve().parents[1] / "scripts" / "eval_math.py"
+    result = subprocess.run(
+        [sys.executable, "-S", "-X", "utf8", str(script), "--help"],
+        check=True, capture_output=True, encoding="utf-8",
+    )
+    assert "--model" in result.stdout and "--out" in result.stdout
+    assert "pass@1" in result.stdout
 
 
 def test_normalize_number():

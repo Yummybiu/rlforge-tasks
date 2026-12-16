@@ -1,6 +1,6 @@
-"""GSM8K 可验证增强变体生成器（RLForge 数据资产 / 任务二）。
+"""按 GSM8K 题解里的算式改写数值，或把一道题改为反求已知量。
 
-两类增强，全部可程序化验证；识别不准的直接跳过并计数（诚实边界，不硬造）：
+如果不能从原题和中间结果还原计算过程，就跳过这道题并记录原因。
 
 (a) 数字扰动版 numeric_perturb —— 等比例替换题目数字并重算答案：
     解析 answer 里的 <<expr=val>> 计算链，仅当满足全部条件才接受：
@@ -333,7 +333,7 @@ def selftest() -> None:
     p3 = parse_item(q_restored, a_ok)
     assert p3["final"] == 43
 
-    # ---- 拒绝路径（诚实边界）----
+    # 下面每道题都应跳过，逐项检查原因。
     cases = [
         # 歧义字面量：24 既是题目数字又是前序计算结果
         ("A tray holds 8 muffins. Mia baked 3 trays and also has 24 loose "
@@ -368,7 +368,7 @@ def selftest() -> None:
             assert e.reason == reason, f"期望 {reason}, 实得 {e.reason}"
         else:
             raise AssertionError(f"{reason} 用例未被拒绝: {q[:30]}")
-    print("[selftest] 全部通过：接受路径 + 5 类拒绝路径 + 扰动/逆运算数值回代")
+    print(f"[selftest] 数值替换和反推校验通过，{len(cases)} 个跳过原因符合预期。")
 
 
 # ------------------------------------------------------------------ 主流程
@@ -433,8 +433,7 @@ def run(limit=None) -> dict:
         "inverse_ok": inverse_ok,
         "inverse_skips": dict(inverse_skip.most_common()),
         "n_records": len(records),
-        "honesty_note": "识别不准/不可重算的题一律跳过并计数，不硬造；"
-                        "扰动与逆运算的 gold 均由通过一致性检查的计算链重算得到",
+        "honesty_note": "先用原题数字核对每一步算式，再计算改写后的答案。跳过的题目按原因计数。",
         "samples": {
             "numeric_perturb": [r for r in records
                                 if r["variant"] == "numeric_perturb"][:2],
@@ -459,10 +458,14 @@ def run(limit=None) -> dict:
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--selftest", action="store_true", help="只跑内置自测")
-    ap.add_argument("--limit", type=int, default=None, help="只处理前 N 行")
-    ap.add_argument("--skip-selftest", action="store_true")
+    ap = argparse.ArgumentParser(
+        description="从本地 GSM8K 训练集生成数值替换题和反推题。",
+        epilog=f"输入文件为 {GSM8K_PARQUET.relative_to(ROOT).as_posix()}，题目和统计报告写入 assets/。",
+    )
+    ap.add_argument("--selftest", action="store_true", help="只用内置样例检查计算过程，不读取训练集")
+    ap.add_argument("--limit", type=int, default=None, help="读取前 N 道原题，默认处理整个训练集")
+    ap.add_argument("--skip-selftest", action="store_true",
+                    help="处理训练集前跳过内置样例")
     args = ap.parse_args()
     if args.selftest:
         selftest()
@@ -471,8 +474,8 @@ def main():
         # 本地无数据：输出跳过报告，正常退出
         report = {"status": "skipped_no_local_data",
                   "expected": str(GSM8K_PARQUET),
-                  "note": "未找到本地 GSM8K train parquet，按任务要求输出跳过报告；"
-                          "可先运行 datasets 下载或放置 parquet 后重跑"}
+                  "note": f"找不到 {GSM8K_PARQUET.relative_to(ROOT).as_posix()}。"
+                          "请放入训练文件后重试，或用 --selftest 运行内置样例。"}
         OUT_REPORT.parent.mkdir(parents=True, exist_ok=True)
         OUT_REPORT.write_text(json.dumps(report, ensure_ascii=False, indent=2),
                               encoding="utf-8")

@@ -4,11 +4,8 @@
     python scripts/eval_math.py --model cache/models/Qwen2.5-0.5B-Instruct \
         --split test --n 500 --out outputs/eval_base.json
 
-设计（对应 docs/PLAN.md §3）：
-- 严格 test split，温度 0（greedy）为主口径；
-- 三基线对照：base zero-shot / SFT-only / +GRPO，同一脚本同一 prompt 模板；
-- 行为指标是 aha 分析的操作化定义：平均长度、<think> 遵循率、
-  反思词频（wait / actually / re-check / let me verify）。
+每题用贪心解码生成一次。pass@1 由归一化后的答案计算。
+输出长度、<think> 标记和关键词次数单独统计，不参与判分。
 """
 
 import argparse
@@ -41,9 +38,10 @@ def load_split(n: int, split: str = "test"):
     return [(ex["question"], ex["answer"].split("####")[-1].strip()) for ex in ds]
 
 
-@torch.no_grad()
 def generate_answers(model, tokenizer, items, batch_size: int = 16,
                      max_new_tokens: int = 512):
+    import torch
+
     device = next(model.parameters()).device
     outs = []
     for i in range(0, len(items), batch_size):
@@ -51,8 +49,9 @@ def generate_answers(model, tokenizer, items, batch_size: int = 16,
         prompts = [PROMPT_TMPL.format(q=q) for q, _ in chunk]
         enc = tokenizer(prompts, return_tensors="pt", padding=True,
                         padding_side="left").to(device)
-        gen = model.generate(**enc, max_new_tokens=max_new_tokens, do_sample=False,
-                             pad_token_id=tokenizer.pad_token_id)
+        with torch.no_grad():
+            gen = model.generate(**enc, max_new_tokens=max_new_tokens, do_sample=False,
+                                 pad_token_id=tokenizer.pad_token_id)
         for j in range(len(chunk)):
             text = tokenizer.decode(gen[j][enc["input_ids"].shape[1]:],
                                     skip_special_tokens=True)
@@ -93,16 +92,24 @@ def evaluate(model, tokenizer, n: int = 500, split: str = "test",
 
 
 def main():
-    import torch
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--model", required=True)
-    ap.add_argument("--adapter", default=None, help="可选：LoRA adapter 目录")
-    ap.add_argument("--split", default="test")
-    ap.add_argument("--n", type=int, default=500)
-    ap.add_argument("--batch", type=int, default=16)
-    ap.add_argument("--out", required=True)
+    ap = argparse.ArgumentParser(
+        description="在 GSM8K 上逐题生成一次答案，计算 pass@1 并记录输出长度。",
+        epilog="优先读取 cache/gsm8k/main/ 下的 Parquet 文件，找不到时由 Datasets 加载 openai/gsm8k。",
+    )
+    ap.add_argument("--model", required=True,
+                    help="模型目录或 Hugging Face 模型名")
+    ap.add_argument("--adapter", default=None, help="要加载的 LoRA 适配器目录（可选）")
+    ap.add_argument("--split", default="test",
+                    help="数据集划分（默认 test）")
+    ap.add_argument("--n", type=int, default=500,
+                    help="取前 N 道题，默认 500，设为 0 使用全部样本")
+    ap.add_argument("--batch", type=int, default=16,
+                    help="每批题数（默认 16）")
+    ap.add_argument("--out", required=True,
+                    help="保存评测结果的 JSON 文件")
     args = ap.parse_args()
 
+    import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
     tok = AutoTokenizer.from_pretrained(args.model)
     if tok.pad_token is None:
